@@ -1,0 +1,14 @@
+[
+  {"actor":"ceo","kind":"planning","message":"Planning: build our animated office"},
+  {"actor":"ceo","kind":"plan_created","message":"Created 3 tasks"},
+  {"actor":"engineer","kind":"task_started","message":"Started #1 floor plan"},
+  {"actor":"engineer","kind":"task_submitted","message":"Submitted index.html, style.css"},
+  {"actor":"qa","kind":"qa_fail","message":"Meeting room missing a label"},
+  {"actor":"ceo","kind":"task_rejected","message":"Fix the QA findings"},
+  {"actor":"engineer","kind":"task_started","message":"Fixing #1 (attempt 2)"},
+  {"actor":"engineer","kind":"task_submitted","message":"Submitted fixes"},
+  {"actor":"qa","kind":"qa_pass","message":"All criteria pass"},
+  {"actor":"ceo","kind":"task_approved","message":"Approved #1"},
+  {"actor":"system","kind":"deploy_requested","message":"Waiting for human approval"},
+  {"actor":"human","kind":"deploy_approved","message":"Ship it!"}
+]
