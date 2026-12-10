@@ -37,7 +37,9 @@ docker compose up db -d   # or any Postgres; set DATABASE_URL
 uvicorn app.main:app --reload
 ```
 
-Then:
+Open **http://localhost:8000/dashboard/** (after `cd dashboard && npm install && npm run build`)
+for the live office, task board, budgets, deploy approvals and the assistant. See
+`dashboard/README.md`. Or use the API directly:
 
 ```bash
 curl -X POST localhost:8000/demo/office                 # company starts its first job
@@ -53,6 +55,7 @@ curl -X POST localhost:8000/deploys/1/approve -H 'X-Approval-Token: change-me' \
 Or synchronously from the terminal: `python -m app.cli office`.
 
 No API key yet? `LLM_PROVIDER=mock` runs the whole loop offline with a scripted fake
+(add `MOCK_STEP_DELAY=1.5` to slow it down enough to watch in the dashboard)
 (QA fails the first review and the CTO rejects task 2 once, on purpose, so you can see both
 reject paths).
 
@@ -119,7 +122,7 @@ app/
   workspace.py          sandboxed per-goal file workspace
   cli.py                run a goal from the terminal
   assistant/            personal assistant: chat loop, tools, terminal chat
-dashboard/              React dashboard (next)
+dashboard/              React dashboard (office, task board, budgets, approvals, assistant)
 infra/aws/              AWS deploy (next)
 tests/
 ```

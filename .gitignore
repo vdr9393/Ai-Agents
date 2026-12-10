@@ -5,3 +5,5 @@ __pycache__/
 workspaces/
 releases/
 .pytest_cache/
+node_modules/
+dashboard/dist/

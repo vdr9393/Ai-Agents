@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -29,6 +31,15 @@ app = FastAPI(title="AI Company", version="0.1.0", lifespan=lifespan)
 settings.workspace_root.mkdir(parents=True, exist_ok=True)
 # Preview what the company built, e.g. /preview/goal-1/index.html
 app.mount("/preview", StaticFiles(directory=settings.workspace_root, html=True), name="preview")
+# React dashboard (built with `npm run build` in dashboard/), served at /dashboard/
+_dashboard = Path(__file__).resolve().parent.parent / "dashboard" / "dist"
+if _dashboard.is_dir():
+    app.mount("/dashboard", StaticFiles(directory=_dashboard, html=True), name="dashboard")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/dashboard/" if _dashboard.is_dir() else "/docs")
 
 
 # ---------- schemas ----------
