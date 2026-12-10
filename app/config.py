@@ -38,6 +38,14 @@ class Settings:
     optional_roles: frozenset[str] = frozenset(
         r.strip() for r in os.getenv("OPTIONAL_ROLES", "pm,cto").split(",") if r.strip()
     )
+    assistant: RoleConfig = field(
+        default_factory=lambda: RoleConfig(
+            os.getenv("ASSISTANT_MODEL", "claude-opus-5-5"),
+            os.getenv("ASSISTANT_EFFORT", "medium"),
+            _int("ASSISTANT_TOKEN_BUDGET", 500_000),  # per conversation
+        )
+    )
+    assistant_max_steps: int = _int("ASSISTANT_MAX_STEPS", 12)  # model calls per user message
     roles: dict[str, RoleConfig] = field(
         default_factory=lambda: {
             "ceo": RoleConfig(
