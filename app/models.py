@@ -124,3 +124,52 @@ class DeployRequest(Base):
     artifact_path: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ---------- personal assistant ----------
+class Conversation(Base):
+    __tablename__ = "assistant_conversations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), default="Chat")
+    container_id: Mapped[str | None] = mapped_column(String(120))  # server-tool container, reused across turns
+    token_budget: Mapped[int] = mapped_column(Integer)
+    input_tokens_used: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens_used: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    messages: Mapped[list[ChatMessage]] = relationship(back_populates="conversation", order_by="ChatMessage.id")
+
+    @property
+    def tokens_used(self) -> int:
+        return self.input_tokens_used + self.output_tokens_used
+
+
+class ChatMessage(Base):
+    """Append-only: assistant turns are stored exactly as the API returned them (thinking blocks included)."""
+
+    __tablename__ = "assistant_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("assistant_conversations.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(20))  # user | assistant
+    content: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class Note(Base):
+    """Things the assistant remembers about you, across conversations."""
+
+    __tablename__ = "assistant_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Todo(Base):
+    __tablename__ = "assistant_todos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    due: Mapped[str | None] = mapped_column(String(60))  # free text, as you said it ("Friday 5pm")
+    done: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

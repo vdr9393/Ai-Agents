@@ -61,6 +61,27 @@ PM and CTO are on by default. `OPTIONAL_ROLES=` (empty) turns them off to save t
 
 Tests (needs a Postgres `ai_company_test` database): `pytest -q`.
 
+## Your personal assistant
+
+A chat agent for you, on top of the company. It answers questions, researches on the web
+(web search + fetch), writes and edits text, keeps notes about your preferences and a to-do list,
+and hands software work to the company ("build me a landing page" starts a goal). It can report
+the company's progress and list pending deploys, but it **cannot approve deploys**: that stays a
+human action on the API, so a misread chat message can never ship anything.
+
+```bash
+python -m app.assistant          # chat in the terminal
+# or over HTTP
+curl -X POST localhost:8000/assistant/conversations -H 'X-Approval-Token: change-me'
+curl -X POST localhost:8000/assistant/conversations/1/messages -H 'X-Approval-Token: change-me' \
+     -H 'content-type: application/json' -d '{"text":"What is the company working on?"}'
+```
+
+Each conversation has its own token budget (`ASSISTANT_TOKEN_BUDGET`) and a cap on model calls
+per message (`ASSISTANT_MAX_STEPS`). History is stored append-only in Postgres, exactly as Claude
+returned it. It can't send email or touch your calendar yet; those would be new tools (or an MCP
+connector) in `app/assistant/tools.py`.
+
 ## API
 
 | Method | Path | What |
@@ -77,6 +98,10 @@ Tests (needs a Postgres `ai_company_test` database): `pytest -q`.
 | GET | `/preview/goal-{id}/` | Serve the workspace |
 | GET | `/deploys?status=` | Deploy requests |
 | POST | `/deploys/{id}/approve` / `reject` | Human gate (approval token) |
+| POST | `/assistant/conversations` | Start a chat with your assistant (token) |
+| POST | `/assistant/conversations/{id}/messages` | Send a message, get the reply (token) |
+| GET | `/assistant/conversations/{id}/messages` | Chat history (token) |
+| GET | `/assistant/todos`, `/assistant/notes` | Your to-dos and remembered notes (token) |
 
 ## Layout
 
@@ -93,6 +118,7 @@ app/
   orchestrator/loop.py  the plan → execute → review → approve loop and deploy gate
   workspace.py          sandboxed per-goal file workspace
   cli.py                run a goal from the terminal
+  assistant/            personal assistant: chat loop, tools, terminal chat
 dashboard/              React dashboard (next)
 infra/aws/              AWS deploy (next)
 tests/

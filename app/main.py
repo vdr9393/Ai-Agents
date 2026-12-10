@@ -14,7 +14,7 @@ from app.agents.base import get_or_create_agent
 from app.config import settings
 from app.db import get_session, init_db
 from app.demo import OFFICE_GOAL_DESCRIPTION, OFFICE_GOAL_TITLE
-from app.models import Agent, DeployRequest, DeployStatus, Event, Goal, GoalStatus, Task, TaskStatus
+from app.models import ChatMessage, Conversation, Note, Todo, Agent, DeployRequest, DeployStatus, Event, Goal, GoalStatus, Task, TaskStatus
 from app.orchestrator import loop
 
 
@@ -204,3 +204,46 @@ def _decide(db: Session, deploy_id: int, approve: bool, body: DecisionIn) -> dic
                                               body.reviewer, body.note))
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
+
+
+# ---------- personal assistant ----------
+class ChatIn(BaseModel):
+    text: str
+
+
+@app.post("/assistant/conversations", status_code=201, dependencies=[Depends(require_approver)])
+def new_chat(db: Session = Depends(get_session)) -> dict:
+    from app.assistant.agent import new_conversation
+
+    c = new_conversation(db)
+    return {"id": c.id, "token_budget": c.token_budget}
+
+
+@app.post("/assistant/conversations/{conv_id}/messages", dependencies=[Depends(require_approver)])
+def send_chat(conv_id: int, body: ChatIn, db: Session = Depends(get_session)) -> dict:
+    """Talk to your assistant. Synchronous: returns when the assistant has finished its turn."""
+    from app.assistant.agent import AssistantBusy, LLMError, chat
+
+    try:
+        return chat(db, _get(db, Conversation, conv_id), body.text, _start)
+    except AssistantBusy as e:
+        raise HTTPException(429, str(e)) from e
+    except LLMError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/assistant/conversations/{conv_id}/messages", dependencies=[Depends(require_approver)])
+def chat_history(conv_id: int, db: Session = Depends(get_session)) -> list[dict]:
+    _get(db, Conversation, conv_id)
+    q = select(ChatMessage).where(ChatMessage.conversation_id == conv_id).order_by(ChatMessage.id)
+    return [{"id": m.id, "role": m.role, "content": m.content, "created_at": m.created_at} for m in db.scalars(q)]
+
+
+@app.get("/assistant/todos", dependencies=[Depends(require_approver)])
+def todos(db: Session = Depends(get_session)) -> list[dict]:
+    return [{"id": t.id, "text": t.text, "due": t.due, "done": t.done} for t in db.scalars(select(Todo).order_by(Todo.id))]
+
+
+@app.get("/assistant/notes", dependencies=[Depends(require_approver)])
+def notes(db: Session = Depends(get_session)) -> list[dict]:
+    return [{"id": n.id, "text": n.text} for n in db.scalars(select(Note).order_by(Note.id))]
