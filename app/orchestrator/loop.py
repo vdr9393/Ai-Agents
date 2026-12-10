@@ -1,4 +1,5 @@
-"""The company loop: CEO plans -> Engineer executes -> QA reviews -> CEO approves/rejects.
+"""The company loop: PM spec -> CTO architecture -> CEO plan -> per task:
+Engineer executes -> CTO code review -> QA review -> CEO approves/rejects.
 
 Every state change is committed right away so the task board (and later the dashboard /
 animated office) shows live progress. Nothing ships without a human approving the deploy.
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import workspace
 from app.agents.base import BudgetExceeded, log
-from app.agents.roles import CEO, QA, Engineer
+from app.agents.roles import CEO, CTO, PM, QA, Engineer
 from app.config import settings
 from app.db import session_scope
 from app.llm.base import LLM, LLMError, get_llm
@@ -54,8 +55,14 @@ def run_goal_in_background(goal_id: int) -> None:
 
 def _run(db: Session, goal: Goal, llm: LLM) -> GoalStatus:
     ceo, eng, qa = CEO(db, llm, goal.id), Engineer(db, llm, goal.id), QA(db, llm, goal.id)
+    pm = PM(db, llm, goal.id) if "pm" in settings.optional_roles else None
+    cto = CTO(db, llm, goal.id) if "cto" in settings.optional_roles else None
     db.commit()
     try:
+        if pm and goal.spec is None and not goal.tasks:
+            _spec(db, goal, pm)
+        if cto and goal.architecture is None and not goal.tasks:
+            _design(db, goal, cto)
         if not goal.tasks:
             _plan(db, goal, ceo)
         goal.status, goal.error = GoalStatus.in_progress, None
@@ -64,7 +71,7 @@ def _run(db: Session, goal: Goal, llm: LLM) -> GoalStatus:
         for task in goal.tasks:
             if task.status == TaskStatus.done:
                 continue
-            if not _work_task(db, goal, task, ceo, eng, qa):
+            if not _work_task(db, goal, task, ceo, eng, qa, cto):
                 goal.status = GoalStatus.failed
                 goal.error = f"Task #{task.position} '{task.title}' failed after {task.attempts} attempts"
                 log(db, goal.id, "system", "goal_failed", goal.error)
@@ -79,6 +86,26 @@ def _run(db: Session, goal: Goal, llm: LLM) -> GoalStatus:
         log(db, goal.id, "system", "goal_failed", str(e))
         db.commit()
     return goal.status
+
+
+def _spec(db: Session, goal: Goal, pm: PM) -> None:
+    goal.status = GoalStatus.specifying
+    log(db, goal.id, "pm", "spec_started", f"PM is writing the spec: {goal.title}")
+    db.commit()
+    spec = pm.write_spec(goal)
+    goal.spec = spec.model_dump()
+    log(db, goal.id, "pm", "spec_written", spec.summary, spec=goal.spec)
+    db.commit()
+
+
+def _design(db: Session, goal: Goal, cto: CTO) -> None:
+    goal.status = GoalStatus.designing
+    log(db, goal.id, "cto", "design_started", "CTO is designing the architecture")
+    db.commit()
+    arch = cto.design(goal)
+    goal.architecture = arch.model_dump()
+    log(db, goal.id, "cto", "architecture_written", arch.overview, architecture=goal.architecture)
+    db.commit()
 
 
 def _plan(db: Session, goal: Goal, ceo: CEO) -> None:
@@ -96,7 +123,8 @@ def _plan(db: Session, goal: Goal, ceo: CEO) -> None:
     db.refresh(goal)
 
 
-def _work_task(db: Session, goal: Goal, task: Task, ceo: CEO, eng: Engineer, qa: QA) -> bool:
+def _work_task(db: Session, goal: Goal, task: Task, ceo: CEO, eng: Engineer, qa: QA,
+               cto: CTO | None) -> bool:
     while task.attempts < settings.max_task_attempts:
         task.attempts += 1
         task.status = TaskStatus.in_progress
@@ -110,10 +138,25 @@ def _work_task(db: Session, goal: Goal, task: Task, ceo: CEO, eng: Engineer, qa:
             workspace.write_file(goal.id, f.path, f.content)
             written.append(f.path)
         task.files_changed = sorted(set(task.files_changed or []) | set(written))
-        task.status = TaskStatus.in_review
+        task.status = TaskStatus.in_code_review if cto else TaskStatus.in_review
         log(db, goal.id, "engineer", "task_submitted", f"Engineer submitted {len(written)} file(s)",
             task.id, files=written, notes=out.notes)
         db.commit()
+
+        if cto:
+            review = cto.review(goal, task, out.notes, workspace.snapshot(goal.id, written),
+                                workspace.list_files(goal.id))
+            if review.verdict == "request_changes":
+                # Straight back to the engineer: QA and CEO don't spend tokens on known-bad code.
+                issues = "\n".join(f"- {i}" for i in review.blocking_issues)
+                task.last_feedback = f"CTO code review: {review.summary}" + (f"\n{issues}" if issues else "")
+                task.status = TaskStatus.todo
+                log(db, goal.id, "cto", "changes_requested", review.summary, task.id, review=review.model_dump())
+                db.commit()
+                continue
+            task.status = TaskStatus.in_review
+            log(db, goal.id, "cto", "code_approved", review.summary, task.id, review=review.model_dump())
+            db.commit()
 
         report = qa.review(goal, task, out.notes, workspace.snapshot(goal.id, written),
                            workspace.list_files(goal.id))

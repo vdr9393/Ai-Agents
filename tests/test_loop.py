@@ -27,11 +27,18 @@ def test_full_loop_with_reject_then_deploy_gate():
         g = db.get(Goal, gid)
         assert [t.status for t in g.tasks] == [TaskStatus.done] * 3
         assert g.tasks[0].attempts == 2  # QA failed it once, CEO rejected, engineer fixed
-        kinds = [e.kind for e in db.scalars(select(Event).where(Event.goal_id == gid))]
+        assert g.tasks[1].attempts == 2  # CTO requested changes once
+        assert g.spec["acceptance_criteria"] and g.architecture["files"]
+        kinds = [e.kind for e in db.scalars(select(Event).where(Event.goal_id == gid).order_by(Event.id)) if e.kind != "llm_call"]
+        assert kinds[:4] == ["spec_started", "spec_written", "design_started", "architecture_written"]
         assert "task_rejected" in kinds and kinds.count("task_approved") == 3
+        assert kinds.count("changes_requested") == 1 and kinds.count("code_approved") == 4
+        # CTO's rejection skipped QA and CEO for that attempt
+        assert kinds.count("qa_pass") + kinds.count("qa_fail") == 4
         assert db.scalar(select(DeployRequest).where(DeployRequest.goal_id == gid)).status.value == "pending"
-        for a in db.scalars(select(Agent).where(Agent.goal_id == gid)):
-            assert a.tokens_used > 0 and a.calls > 0
+        roles = {a.role: a for a in db.scalars(select(Agent).where(Agent.goal_id == gid))}
+        assert set(roles) == {"ceo", "engineer", "qa", "pm", "cto"}
+        assert all(a.tokens_used > 0 and a.calls > 0 for a in roles.values())
     assert set(workspace.list_files(gid)) == {"index.html", "style.css", "office.js", "events.json"}
 
 
@@ -69,3 +76,18 @@ def test_api_human_deploy_gate(monkeypatch):
         assert c.get(f"/preview/goal-{gid}/index.html").status_code == 200
         assert c.post(f"/deploys/{dep['id']}/approve", json={"reviewer": "v"},
                       headers={"X-Approval-Token": "s3cret"}).status_code == 409
+
+
+def test_pm_and_cto_can_be_switched_off(monkeypatch):
+    from dataclasses import replace
+
+    from app.orchestrator import loop
+
+    monkeypatch.setattr(loop, "settings", replace(settings, optional_roles=frozenset()))
+    gid = _new_goal()
+    assert run_goal(gid, MockLLM()) == GoalStatus.awaiting_deploy_approval
+    with session_scope() as db:
+        g = db.get(Goal, gid)
+        assert g.spec is None and g.architecture is None
+        assert g.tasks[1].attempts == 1
+        assert {a.role for a in db.scalars(select(Agent).where(Agent.goal_id == gid))} == {"ceo", "engineer", "qa"}

@@ -34,6 +34,10 @@ class Settings:
     workspace_root: Path = Path(os.getenv("WORKSPACE_ROOT", "workspaces")).resolve()
     max_task_attempts: int = _int("MAX_TASK_ATTEMPTS", 3)
     max_tasks_per_goal: int = _int("MAX_TASKS_PER_GOAL", 8)
+    # CEO, Engineer and QA always run; PM and CTO can be switched off to save tokens.
+    optional_roles: frozenset[str] = frozenset(
+        r.strip() for r in os.getenv("OPTIONAL_ROLES", "pm,cto").split(",") if r.strip()
+    )
     roles: dict[str, RoleConfig] = field(
         default_factory=lambda: {
             "ceo": RoleConfig(
@@ -51,9 +55,16 @@ class Settings:
                 os.getenv("QA_EFFORT", "medium"),
                 _int("QA_TOKEN_BUDGET", 300_000),
             ),
-            # Ready for the next pass (not wired into the loop yet):
-            "cto": RoleConfig(os.getenv("CTO_MODEL", "claude-opus-5-5"), "high", _int("CTO_TOKEN_BUDGET", 300_000)),
-            "pm": RoleConfig(os.getenv("PM_MODEL", "claude-opus-5-5"), "medium", _int("PM_TOKEN_BUDGET", 150_000)),
+            "cto": RoleConfig(
+                os.getenv("CTO_MODEL", "claude-opus-5-5"),
+                os.getenv("CTO_EFFORT", "high"),
+                _int("CTO_TOKEN_BUDGET", 300_000),
+            ),
+            "pm": RoleConfig(
+                os.getenv("PM_MODEL", "claude-opus-5-5"),
+                os.getenv("PM_EFFORT", "medium"),
+                _int("PM_TOKEN_BUDGET", 150_000),
+            ),
         }
     )
 
