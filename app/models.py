@@ -15,6 +15,8 @@ def now() -> datetime:
 
 
 class GoalStatus(str, enum.Enum):
+    specifying = "specifying"  # PM writing the spec
+    designing = "designing"  # CTO writing the architecture
     planning = "planning"
     in_progress = "in_progress"
     awaiting_deploy_approval = "awaiting_deploy_approval"
@@ -26,6 +28,7 @@ class GoalStatus(str, enum.Enum):
 class TaskStatus(str, enum.Enum):
     todo = "todo"
     in_progress = "in_progress"  # engineer working
+    in_code_review = "in_code_review"  # CTO reviewing
     in_review = "in_review"  # QA reviewing
     awaiting_ceo = "awaiting_ceo"  # CEO deciding
     done = "done"
@@ -44,6 +47,8 @@ class Goal(Base):
     title: Mapped[str] = mapped_column(String(300))
     description: Mapped[str] = mapped_column(Text)
     status: Mapped[GoalStatus] = mapped_column(Enum(GoalStatus), default=GoalStatus.planning)
+    spec: Mapped[dict | None] = mapped_column(JSON)  # written by PM
+    architecture: Mapped[dict | None] = mapped_column(JSON)  # written by CTO
     plan_summary: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -101,7 +106,7 @@ class Event(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id", ondelete="CASCADE"), index=True)
     task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
-    actor: Mapped[str] = mapped_column(String(40))  # ceo | engineer | qa | human | system
+    actor: Mapped[str] = mapped_column(String(40))  # ceo | pm | cto | engineer | qa | human | system
     kind: Mapped[str] = mapped_column(String(60))
     message: Mapped[str] = mapped_column(Text)
     data: Mapped[dict] = mapped_column(JSON, default=dict)

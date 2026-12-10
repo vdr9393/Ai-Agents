@@ -44,3 +44,36 @@ class QAReport(BaseModel):
 class CEODecision(BaseModel):
     decision: Literal["approve", "reject"]
     feedback: str
+
+
+class Spec(BaseModel):
+    """PM output: what to build and how we will know it is done."""
+
+    summary: str
+    user_stories: list[str]
+    requirements: list[str]
+    out_of_scope: list[str]
+    acceptance_criteria: list[str]
+
+
+class FilePlan(BaseModel):
+    path: str
+    purpose: str
+
+
+class Architecture(BaseModel):
+    """CTO output: how to build it, shared by every engineer task."""
+
+    overview: str
+    files: list[FilePlan]
+    conventions: list[str]
+    risks: list[str]
+
+
+class CodeReview(BaseModel):
+    """CTO output per task attempt, before QA sees it."""
+
+    verdict: Literal["approve", "request_changes"]
+    blocking_issues: list[str]
+    suggestions: list[str]
+    summary: str

@@ -1,14 +1,15 @@
-"""The MVP crew: CEO (plans + approves), Engineer (builds), QA (reviews/tests).
+"""The crew: PM (spec), CTO (architecture + code review), CEO (plans + approves),
+Engineer (builds), QA (reviews/tests).
 
-CTO and PM come next: subclass BaseAgent, add a RoleConfig in config.py, and insert their
-step in app/orchestrator/loop.py (PM before planning, CTO between Engineer and QA).
+To add a role: subclass BaseAgent, add a RoleConfig in config.py, and insert its step in
+app/orchestrator/loop.py.
 """
 from __future__ import annotations
 
 import json
 
 from app.agents.base import BaseAgent
-from app.agents.schemas import CEODecision, EngineerOutput, Plan, QAReport
+from app.agents.schemas import Architecture, CEODecision, CodeReview, EngineerOutput, Plan, QAReport, Spec
 from app.config import settings
 from app.models import Goal, Task
 
@@ -16,6 +17,16 @@ COMPANY = (
     "You work at a small AI-run software company. Agents coordinate through a shared task "
     "board; humans approve anything that ships."
 )
+
+
+def _context(goal: Goal) -> str:
+    """Spec and architecture, when the PM/CTO have written them."""
+    parts = []
+    if goal.spec:
+        parts.append("Product spec (from PM):\n" + json.dumps(goal.spec, indent=2))
+    if goal.architecture:
+        parts.append("Architecture (from CTO):\n" + json.dumps(goal.architecture, indent=2))
+    return "\n\n".join(parts)
 
 
 def _task_brief(task: Task) -> str:
@@ -37,7 +48,8 @@ class CEO(BaseAgent):
 
     def plan(self, goal: Goal) -> Plan:
         prompt = (
-            f"Goal: {goal.title}\n\n{goal.description}\n\n"
+            f"Goal: {goal.title}\n\n{goal.description}\n\n{_context(goal)}\n\n"
+            "Follow the CTO's architecture and cover every spec acceptance criterion. "
             f"Break this into at most {settings.max_tasks_per_goal} ordered tasks. The output "
             "ships as static files in one workspace folder (no build step unless a task creates one)."
         )
@@ -68,7 +80,8 @@ class Engineer(BaseAgent):
         feedback = f"\n\nFeedback from the last review (fix all of it):\n{task.last_feedback}" \
             if task.last_feedback else ""
         prompt = (
-            f"Company goal: {goal.title}\n{goal.description}\n\n{_task_brief(task)}{feedback}\n\n"
+            f"Company goal: {goal.title}\n{goal.description}\n\n{_context(goal)}\n\n"
+            f"{_task_brief(task)}{feedback}\n\n"
             f"Current workspace files:\n{workspace}"
         )
         return self.ask(prompt, EngineerOutput, task.id)
@@ -90,3 +103,44 @@ class QA(BaseAgent):
             f"All files in workspace: {json.dumps(workspace_files)}\n\nChanged files:\n{changed}"
         )
         return self.ask(prompt, QAReport, task.id)
+
+
+class PM(BaseAgent):
+    role = "pm"
+    system_prompt = (
+        f"{COMPANY} You are the product manager. You turn a goal into a short, concrete spec: "
+        "who it is for, what it must do, what is out of scope, and testable acceptance criteria. "
+        "Stay true to the goal; do not invent large extra features. Keep it brief."
+    )
+    max_output_tokens = 8_000
+
+    def write_spec(self, goal: Goal) -> Spec:
+        return self.ask(f"Goal: {goal.title}\n\n{goal.description}\n\nWrite the spec.", Spec)
+
+
+class CTO(BaseAgent):
+    role = "cto"
+    system_prompt = (
+        f"{COMPANY} You are the CTO. You choose a simple architecture that meets the spec "
+        "(file layout, responsibilities, conventions), and you review engineers' code before QA. "
+        "In reviews, request changes only for real problems: bugs, broken references between "
+        "files, deviations from the architecture that will hurt later tasks, or security issues. "
+        "Put style preferences in suggestions, not blocking issues."
+    )
+    max_output_tokens = 8_000
+
+    def design(self, goal: Goal) -> Architecture:
+        prompt = (
+            f"Goal: {goal.title}\n\n{goal.description}\n\n{_context(goal)}\n\n"
+            "Design the architecture. The output ships as static files in one workspace folder "
+            "(no build step unless you decide one is needed)."
+        )
+        return self.ask(prompt, Architecture)
+
+    def review(self, goal: Goal, task: Task, eng_notes: str, changed: str, workspace_files: list[str]) -> CodeReview:
+        prompt = (
+            f"Company goal: {goal.title}\n\n{_context(goal)}\n\n{_task_brief(task)}\n\n"
+            f"Engineer notes:\n{eng_notes}\n\nAll files in workspace: {json.dumps(workspace_files)}"
+            f"\n\nChanged files:\n{changed}\n\nReview this code."
+        )
+        return self.ask(prompt, CodeReview, task.id)

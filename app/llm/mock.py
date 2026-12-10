@@ -1,14 +1,16 @@
 """Offline stand-in for Claude (LLM_PROVIDER=mock). Deterministic, used for tests and demos.
 
-It plays the office job: 3 tasks, and QA fails the very first review so the reject loop runs.
+It plays the office job: PM spec, CTO architecture, 3 tasks. QA fails the very first review
+and the CTO requests changes on the first review of task 2, so both reject paths run.
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-from app.agents.schemas import (CEODecision, CriterionCheck, EngineerOutput, FileWrite, Plan,
-                                PlannedTask, QAReport)
+from app.agents.schemas import (Architecture, CEODecision, CodeReview, CriterionCheck,
+                                EngineerOutput, FilePlan, FileWrite, Plan, PlannedTask, QAReport,
+                                Spec)
 from app.config import RoleConfig
 from app.llm.base import LLMResult, T
 
@@ -19,6 +21,7 @@ TASK_FILES = {1: ["index.html", "style.css"], 2: ["office.js"], 3: ["events.json
 class MockLLM:
     def __init__(self) -> None:
         self.qa_calls = 0
+        self.cto_reviews: dict[int, int] = {}
 
     def structured(self, *, role: str, cfg: RoleConfig, system: str, prompt: str,
                    schema: type[T], max_tokens: int) -> LLMResult[T]:
@@ -60,3 +63,33 @@ class MockLLM:
         ok = '"verdict": "pass"' in prompt
         return CEODecision(decision="approve" if ok else "reject",
                            feedback="Meets the criteria." if ok else "Fix the QA findings, then resubmit.")
+
+    def _Spec(self, prompt: str) -> Spec:
+        return Spec(
+            summary="A self-contained animated office that visualises our agents at work.",
+            user_stories=["As a founder I can watch agents hand off work in a live office view"],
+            requirements=["Desks for CEO, CTO, PM, Engineer, QA", "Event-driven hand-off animations",
+                          "Deploy door opens only after human approval"],
+            out_of_scope=["Live backend connection (later, via /goals/{id}/events)"],
+            acceptance_criteria=["Opens from index.html with no build step", "No external CDNs"],
+        )
+
+    def _Architecture(self, prompt: str) -> Architecture:
+        return Architecture(
+            overview="Static page: canvas renderer plus a separate simulation fed by events.json.",
+            files=[FilePlan(path="index.html", purpose="page shell"), FilePlan(path="style.css", purpose="layout"),
+                   FilePlan(path="office.js", purpose="rendering + simulation"),
+                   FilePlan(path="events.json", purpose="sample task-board events")],
+            conventions=["No dependencies", "Simulation only consumes {actor, kind, message}"],
+            risks=["Canvas roundRect needs a modern browser"],
+        )
+
+    def _CodeReview(self, prompt: str) -> CodeReview:
+        n = int(re.search(r"Task #(\d+)", prompt).group(1))
+        self.cto_reviews[n] = self.cto_reviews.get(n, 0) + 1
+        changes = n == 2 and self.cto_reviews[n] == 1
+        return CodeReview(
+            verdict="request_changes" if changes else "approve",
+            blocking_issues=["Simulation is tangled with rendering; keep event handling separate"] if changes else [],
+            suggestions=[], summary="Needs a cleaner sim/render split" if changes else "Looks good",
+        )

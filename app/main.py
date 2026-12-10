@@ -49,7 +49,7 @@ class BudgetIn(BaseModel):
 
 def goal_out(g: Goal) -> dict:
     return {"id": g.id, "title": g.title, "description": g.description, "status": g.status,
-            "plan_summary": g.plan_summary, "error": g.error, "created_at": g.created_at,
+            "spec": g.spec, "architecture": g.architecture, "plan_summary": g.plan_summary, "error": g.error, "created_at": g.created_at,
             "tasks": [task_out(t) for t in g.tasks]}
 
 
@@ -99,7 +99,7 @@ def create_goal(body: GoalIn, db: Session = Depends(get_session)) -> dict:
     g = Goal(title=body.title, description=body.description, status=GoalStatus.planning)
     db.add(g)
     db.flush()
-    for role in ("ceo", "engineer", "qa"):
+    for role in ("ceo", "engineer", "qa", *sorted(settings.optional_roles)):
         get_or_create_agent(db, g.id, role)
     db.commit()
     if body.autostart:
