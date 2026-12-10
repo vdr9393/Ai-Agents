@@ -52,3 +52,26 @@ header select { max-width:360px; }
 .msg small { display:block; color:var(--muted); margin-bottom:4px; } .typing { color:var(--muted); }
 .composer { display:flex; gap:8px; align-items:center; } .composer textarea { flex:1; resize:none; }
 @media (max-width:1000px) { .company { grid-template-columns:1fr; } }
+/* paper trading */
+.disclaimer { background:#2b2a3d; border-left:3px solid var(--accent); color:var(--muted); font-size:13px; }
+.disclaimer b { color:var(--ink); }
+.warn { color:#ffb454; }
+.up { color:#7ee787; } .down { color:#ff7b72; }
+.pill.ready, .pill.completed { background:#1f4d2c; } .pill.stayed_in_cash { background:#3a4260; }
+label.field { display:block; color:var(--muted); font-size:12px; } label.field input { margin-top:4px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); gap:8px; margin:10px 0; }
+.tiles div { background:#1f2433; border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; }
+.tiles small { color:var(--muted); font-size:11px; } .tiles b { font-size:18px; font-variant-numeric:tabular-nums; }
+.tablewrap { overflow-x:auto; }
+table.strats { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+.strats th { text-align:left; color:var(--muted); font-weight:500; font-size:12px; border-bottom:1px solid var(--line); padding:6px; white-space:nowrap; }
+.strats td { padding:6px; border-bottom:1px solid var(--line); vertical-align:top; }
+.strats td small { color:var(--muted); } .strats tr.chosen td { background:#2f3a2a; }
+figure.equity { margin:8px 0; position:relative; }
+figure.equity figcaption { color:var(--muted); font-size:12px; margin-bottom:4px; }
+figure.equity svg { width:100%; height:auto; display:block; }
+.equity .grid { stroke:#343b50; stroke-width:1; } .equity .ref { stroke:#9aa3b8; stroke-dasharray:4 4; stroke-width:1; }
+.equity .line { fill:none; stroke:#7fd1ff; stroke-width:2; stroke-linejoin:round; }
+.equity .axis { fill:#9aa3b8; font-size:11px; } .equity .cross { stroke:#9aa3b8; stroke-width:1; }
+.equity .dot { fill:#7fd1ff; stroke:var(--panel); stroke-width:2; }
+.equity .tip { position:absolute; top:24px; transform:translateX(-50%); background:#1b1f2a; border:1px solid var(--line); border-radius:8px; padding:4px 8px; font-size:12px; pointer-events:none; white-space:nowrap; }

@@ -18,16 +18,20 @@ from app.db import get_session, init_db
 from app.demo import OFFICE_GOAL_DESCRIPTION, OFFICE_GOAL_TITLE
 from app.models import ChatMessage, Conversation, Note, Todo, Agent, DeployRequest, DeployStatus, Event, Goal, GoalStatus, Task, TaskStatus
 from app.orchestrator import loop
+from app.trading import desk as trading_desk
+from app.trading.api import router as trading_router
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
     settings.workspace_root.mkdir(parents=True, exist_ok=True)
+    trading_desk.resume_live_runs()
     yield
 
 
 app = FastAPI(title="AI Company", version="0.1.0", lifespan=lifespan)
+app.include_router(trading_router)
 settings.workspace_root.mkdir(parents=True, exist_ok=True)
 # Preview what the company built, e.g. /preview/goal-1/index.html
 app.mount("/preview", StaticFiles(directory=settings.workspace_root, html=True), name="preview")
@@ -61,6 +65,7 @@ class BudgetIn(BaseModel):
 def goal_out(g: Goal) -> dict:
     return {"id": g.id, "title": g.title, "description": g.description, "status": g.status,
             "spec": g.spec, "architecture": g.architecture, "plan_summary": g.plan_summary, "error": g.error, "created_at": g.created_at,
+            "trading_run_id": g.trading_run.id if g.trading_run else None,
             "tasks": [task_out(t) for t in g.tasks]}
 
 
@@ -138,6 +143,8 @@ def get_goal(goal_id: int, db: Session = Depends(get_session)) -> dict:
 def run_goal(goal_id: int, db: Session = Depends(get_session)) -> dict:
     """Start or resume a goal (e.g. after raising a budget). Failed tasks get fresh attempts."""
     g = _get(db, Goal, goal_id)
+    if g.trading_run:
+        raise HTTPException(409, "this is a trading desk run; start a new one at POST /trading/runs")
     if g.status in (GoalStatus.awaiting_deploy_approval, GoalStatus.deployed):
         raise HTTPException(409, f"goal is {g.status.value}")
     for t in g.tasks:

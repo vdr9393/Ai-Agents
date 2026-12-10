@@ -22,6 +22,9 @@ def init_db() -> None:
     from app import models  # noqa: F401  (registers tables)
 
     Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql":  # enum values added after a database was created
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.exec_driver_sql("ALTER TYPE goalstatus ADD VALUE IF NOT EXISTS 'completed'")
 
 
 @contextmanager

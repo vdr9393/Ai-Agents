@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, getToken, setToken, type AgentInfo, type ChatResult, type CompanyEvent,
   type Deploy, type Goal, type TaskStatus } from "./api";
 import { createOffice, type Office } from "./office";
+import Trading from "./Trading";
 
 const POLL_MS = 2000;
 const COLUMNS: { status: TaskStatus; label: string }[] = [
@@ -14,13 +15,13 @@ const ROLE_COLOR: Record<string, string> = {
   human: "#ffffff", system: "#9aa3b8",
 };
 
-function errText(e: unknown) {
+export function errText(e: unknown) {
   if (e instanceof ApiError && e.status === 401) return "Needs the approval token (Settings).";
   return e instanceof Error ? e.message : String(e);
 }
 
 /** Polls one goal: details, agents, new events. */
-function useGoal(goalId: number | null) {
+export function useGoal(goalId: number | null) {
   const [goal, setGoal] = useState<Goal | null>(null);
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [events, setEvents] = useState<CompanyEvent[]>([]);
@@ -58,7 +59,7 @@ function useGoal(goalId: number | null) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<"company" | "assistant">("company");
+  const [tab, setTab] = useState<"company" | "trading" | "assistant">("company");
   const [goals, setGoals] = useState<Goal[]>([]);
   const [goalId, setGoalId] = useState<number | null>(null);
   const [showSettings, setShowSettings] = useState(!getToken());
@@ -80,6 +81,7 @@ export default function App() {
         <h1>AI Company</h1>
         <nav>
           <button className={tab === "company" ? "on" : ""} onClick={() => setTab("company")}>Company</button>
+          <button className={tab === "trading" ? "on" : ""} onClick={() => setTab("trading")}>Paper trading</button>
           <button className={tab === "assistant" ? "on" : ""} onClick={() => setTab("assistant")}>Assistant</button>
         </nav>
         <div className="spacer" />
@@ -95,6 +97,8 @@ export default function App() {
       {banner && <div className="banner" onClick={() => setBanner(null)}>{banner}</div>}
       {tab === "company" ? (
         <Company data={data} onCreated={(id) => { setGoalId(id); refreshGoals(); }} onError={setBanner} />
+      ) : tab === "trading" ? (
+        <Trading onError={setBanner} />
       ) : (
         <Assistant />
       )}
@@ -136,7 +140,7 @@ function Company({ data, onCreated, onError }: {
   );
 }
 
-function OfficeView({ onEvents, deployed, goalId }: {
+export function OfficeView({ onEvents, deployed, goalId }: {
   onEvents: ReturnType<typeof useGoal>["onEvents"]; deployed: boolean; goalId: number | null;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -257,7 +261,7 @@ function Deploys({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-function Feed({ events }: { events: CompanyEvent[] }) {
+export function Feed({ events }: { events: CompanyEvent[] }) {
   const visible = events.filter((e) => e.kind !== "llm_call").slice(-60).reverse();
   return (
     <div className="card feed">

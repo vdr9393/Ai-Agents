@@ -22,6 +22,7 @@ class GoalStatus(str, enum.Enum):
     awaiting_deploy_approval = "awaiting_deploy_approval"
     deployed = "deployed"
     deploy_rejected = "deploy_rejected"
+    completed = "completed"  # finished work that has nothing to deploy (e.g. a trading desk run)
     failed = "failed"
 
 
@@ -55,6 +56,7 @@ class Goal(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
     tasks: Mapped[list[Task]] = relationship(back_populates="goal", order_by="Task.position")
+    trading_run: Mapped[TradingRun | None] = relationship(uselist=False, viewonly=True)
 
 
 class Task(Base):
@@ -173,3 +175,31 @@ class Todo(Base):
     due: Mapped[str | None] = mapped_column(String(60))  # free text, as you said it ("Friday 5pm")
     done: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+# ---------- paper trading desk ----------
+class TradingRun(Base):
+    """One run of the paper-trading desk: data, proposals, backtests, risk review, CEO pick, live paper account.
+
+    Virtual money only. Nothing here talks to a broker.
+    """
+
+    __tablename__ = "trading_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    goal_id: Mapped[int] = mapped_column(ForeignKey("goals.id", ondelete="CASCADE"), index=True, unique=True)
+    status: Mapped[str] = mapped_column(String(40), default="queued")
+    starting_cash: Mapped[float] = mapped_column(default=20.0)
+    symbols: Mapped[list] = mapped_column(JSON, default=list)
+    days: Mapped[int] = mapped_column(Integer, default=20)
+    mandate: Mapped[str] = mapped_column(Text, default="")
+    data_sources: Mapped[dict] = mapped_column(JSON, default=dict)  # symbol -> yahoo | coinbase | synthetic...
+    periods: Mapped[dict] = mapped_column(JSON, default=dict)  # train/test date ranges
+    market: Mapped[dict] = mapped_column(JSON, default=dict)  # training-period stats per symbol
+    rounds: Mapped[list] = mapped_column(JSON, default=list)  # [{proposals, results, review}]
+    decision: Mapped[dict | None] = mapped_column(JSON)
+    live: Mapped[bool] = mapped_column(default=False)
+    live_state: Mapped[dict | None] = mapped_column(JSON)  # PaperAccount state for live paper trading
+    live_error: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

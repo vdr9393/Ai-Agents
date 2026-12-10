@@ -85,6 +85,55 @@ per message (`ASSISTANT_MAX_STEPS`). History is stored append-only in Postgres, 
 returned it. It can't send email or touch your calendar yet; those would be new tools (or an MCP
 connector) in `app/assistant/tools.py`.
 
+## Paper-trading desk (practice day trading with virtual money)
+
+The company's first real project: practise day trading with a **virtual $20** account and show,
+with numbers, whether the team can make a profit. **No real money and no broker**: nothing in this
+code can place a real order.
+
+```bash
+LLM_PROVIDER=mock python -m app.cli trade 20                 # whole desk offline, prints a report
+python -m app.cli trade 20 SPY QQQ AAPL NVDA BTC-USD ETH-USD   # with Claude and real market data
+```
+
+Or open the **Paper trading** tab in the dashboard (`/dashboard/`), or `POST /trading/runs`.
+
+How a desk run works:
+
+1. Loads 5-minute bars (default 20 days) for the watchlist: stocks/ETFs from Yahoo's public chart
+   API, crypto (`BTC-USD`, `ETH-USD`, ...) from Coinbase's public candles. No API keys. With
+   `MARKET_DATA=auto`, a symbol whose source is unreachable falls back to **synthetic** (made-up)
+   prices, and the run and dashboard say so in red.
+2. Splits the days: the older ~70% are **training** days, the most recent ~30% are **test** days
+   the team never looks at when choosing.
+3. **Quant** (engineer) reads training-day stats and proposes up to 4 strategies from a catalog
+   (`sma_cross`, `rsi_reversion`, `breakout`, `momentum`, `buy_and_hold` baseline) with risk settings.
+4. Every strategy is backtested on the training days and then on the test days, with $20, fees
+   and slippage, plus a buy-and-hold baseline on the same days.
+5. **Risk officer** (QA) approves or rejects each one. Code gates also reject any test-period
+   drawdown over 8% or fewer than 3 trades. If nothing passes, the quant gets one revision round.
+6. **CEO** picks one approved strategy to paper trade, **or stays in cash**, and writes you an
+   honest summary in dollars.
+7. Optional **live paper trading**: the pick trades new 5-minute bars as they arrive (polled every
+   60s; delayed public data), with the same rules, on a fresh virtual $20.
+
+**"Without losses" is not possible** and the desk never claims it. What it does instead, enforced in
+`app/trading/engine.py` whatever an agent proposes:
+
+- long only, no margin, no leverage, no shorting: you can't lose more than the account
+- every position has a stop-loss (0.2-5%); note a price gap can still fill below the stop
+- position size cap, a daily loss limit (0.5-5%) after which it stops for the day, and a cap on
+  trades per day
+- flat at the end of every trading day (stocks: 16:00 New York; crypto: midnight UTC)
+- orders fill at the next bar's open (no look-ahead), with fees/slippage (stocks ~0.03% slippage;
+  crypto ~0.25% fee + 0.05% slippage per side)
+
+The honest number to look at is the **test days** result: what the strategy would have done on
+recent days it wasn't chosen on. Even that is no promise about tomorrow. With $20, fractional shares
+are assumed, and fees decide most outcomes, especially for crypto. If you ever move to a real
+account, check your broker's day-trading rules (pattern-day-trader limits, cash-account settlement)
+first.
+
 ## API
 
 | Method | Path | What |
@@ -105,6 +154,10 @@ connector) in `app/assistant/tools.py`.
 | POST | `/assistant/conversations/{id}/messages` | Send a message, get the reply (token) |
 | GET | `/assistant/conversations/{id}/messages` | Chat history (token) |
 | GET | `/assistant/todos`, `/assistant/notes` | Your to-dos and remembered notes (token) |
+| POST | `/trading/runs` | Start a paper-trading desk run (`starting_cash`, `symbols`, `days`) |
+| GET | `/trading/runs`, `/trading/runs/{id}` | Runs: strategies, backtests, risk review, CEO pick, live account |
+| POST | `/trading/runs/{id}/live/start` / `stop` | Live paper trading of the CEO's pick (virtual money) |
+| GET | `/trading/catalog` | Strategy catalog and hard risk limits |
 
 ## Layout
 
@@ -122,6 +175,8 @@ app/
   workspace.py          sandboxed per-goal file workspace
   cli.py                run a goal from the terminal
   assistant/            personal assistant: chat loop, tools, terminal chat
+  trading/              paper-trading desk: data.py (Yahoo/Coinbase/synthetic bars), strategies.py,
+                        engine.py (virtual account + hard risk rules), desk.py (agents + live loop), api.py
 dashboard/              React dashboard (office, task board, budgets, approvals, assistant)
 infra/aws/              AWS deploy (next)
 tests/

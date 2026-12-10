@@ -69,3 +69,44 @@ export const api = {
   newChat: () => post<{ id: number; token_budget: number }>("/assistant/conversations"),
   chat: (id: number, text: string) => post<ChatResult>(`/assistant/conversations/${id}/messages`, { text }),
 };
+
+// ---------- paper trading desk (virtual money) ----------
+export interface Metrics {
+  starting_cash: number; equity: number; pnl: number; return_pct: number; max_drawdown_pct: number;
+  trades: number; win_rate_pct: number; profit_factor: number | null; fees_paid: number;
+  exposure_pct: number; bars: number;
+  open_position: { qty: number; entry: number; stop: number; target: number } | null;
+}
+export interface Trade {
+  side: "buy" | "sell"; ts: number; price: number; qty: number; value: number; why: string;
+  symbol: string; pnl?: number; pnl_pct?: number;
+}
+export interface StrategyResult {
+  strategy_id: number; name: string; symbol: string; kind: string; params: Record<string, number>;
+  risk: Record<string, number | boolean>; rationale: string; train: Metrics; test: Metrics;
+  baseline_test: Metrics; gate_failures: string[]; test_equity?: [number, number][]; test_trades?: Trade[];
+}
+export interface Round {
+  round: number; market_view: string; results: StrategyResult[];
+  review: { summary: string; warnings_for_owner: string[];
+    verdicts: { strategy_id: number; approved: boolean; concerns: string[] }[] };
+}
+export interface TradingRun {
+  id: number; goal_id: number; status: string; starting_cash: number; symbols: string[]; days: number;
+  mandate: string; data_sources: Record<string, string>; error: string | null; created_at: string;
+  periods: { train_days?: number; test_days?: number; train?: [string, string]; test?: [string, string] };
+  decision: null | { action: string; strategy_id: number; rationale: string; message_to_owner: string;
+    chosen: StrategyResult | null };
+  live: null | { running: boolean; source: string; symbol: string; error: string | null; metrics: Metrics;
+    equity?: [number, number][]; trades?: Trade[] };
+  rounds?: Round[];
+}
+
+export const trading = {
+  runs: () => req<TradingRun[]>("/trading/runs"),
+  run: (id: number) => req<TradingRun>(`/trading/runs/${id}`),
+  create: (starting_cash: number, symbols: string[], days: number) =>
+    post<TradingRun>("/trading/runs", { starting_cash, symbols, days }),
+  startLive: (id: number) => post<TradingRun>(`/trading/runs/${id}/live/start`),
+  stopLive: (id: number) => post<TradingRun>(`/trading/runs/${id}/live/stop`),
+};
