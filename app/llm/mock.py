@@ -5,7 +5,9 @@ and the CTO requests changes on the first review of task 2, so both reject paths
 """
 from __future__ import annotations
 
+import os
 import re
+import time
 from pathlib import Path
 
 from app.agents.schemas import (Architecture, CEODecision, CodeReview, CriterionCheck,
@@ -25,6 +27,7 @@ class MockLLM:
 
     def structured(self, *, role: str, cfg: RoleConfig, system: str, prompt: str,
                    schema: type[T], max_tokens: int) -> LLMResult[T]:
+        time.sleep(float(os.getenv("MOCK_STEP_DELAY", "0")))  # slow it down to watch the office
         out = getattr(self, f"_{schema.__name__}")(prompt)
         return LLMResult(out, input_tokens=len(system + prompt) // 4,
                          output_tokens=len(out.model_dump_json()) // 4, model=f"mock:{cfg.model}")
