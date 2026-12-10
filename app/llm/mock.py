@@ -5,6 +5,7 @@ and the CTO requests changes on the first review of task 2, so both reject paths
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -14,6 +15,8 @@ from app.agents.schemas import (Architecture, CEODecision, CodeReview, Criterion
                                 EngineerOutput, FilePlan, FileWrite, Plan, PlannedTask, QAReport,
                                 Spec)
 from app.config import RoleConfig
+from app.trading.schemas import (DeskDecision, Param, Risk, RiskReview, StrategyProposal,
+                                 StrategyProposals, StrategyVerdict)
 from app.llm.base import LLMResult, T
 
 ASSETS = Path(__file__).parent / "mock_assets"
@@ -96,3 +99,66 @@ class MockLLM:
             blocking_issues=["Simulation is tangled with rendering; keep event handling separate"] if changes else [],
             suggestions=[], summary="Needs a cleaner sim/render split" if changes else "Looks good",
         )
+
+    # ---------- paper-trading desk ----------
+    def _StrategyProposals(self, prompt: str) -> StrategyProposals:
+        syms = re.search(r"Watchlist: (.+)", prompt).group(1).split(", ")
+        stocks = [x for x in syms if not x.endswith("-USD")] or syms
+        crypto = [x for x in syms if x.endswith("-USD")] or syms
+        pick = lambda xs, i: xs[i % len(xs)]  # noqa: E731
+        revising = "Risk officer feedback" in prompt
+
+        def strat(name, sym, kind, params, sl=1.0, tp=2.0, n=6, why=""):
+            return StrategyProposal(name=name, symbol=sym, kind=kind,
+                                    params=[Param(name=k, value=v) for k, v in params.items()],
+                                    risk=Risk(stop_loss_pct=sl, take_profit_pct=tp, max_position_pct=100,
+                                              daily_loss_limit_pct=3, flat_at_day_end=True, max_trades_per_day=n),
+                                    rationale=why)
+        if revising:
+            return StrategyProposals(market_view="Revised: fewer trades, wider stops, stocks only (crypto fees hurt).", strategies=[
+                strat("Slow trend", pick(stocks, 0), "sma_cross", {"fast": 20, "slow": 60}, 1.5, 3, 2, "Fewer, longer trades"),
+                strat("Patient dip buy", pick(stocks, 1), "rsi_reversion", {"period": 14, "lower": 25, "upper": 60}, 2, 3, 3, "Only deep dips"),
+                strat("Strong momentum", pick(stocks, 2), "momentum", {"lookback": 24, "threshold_pct": 0.6}, 1.5, 3, 2, "Only strong moves"),
+            ])
+        return StrategyProposals(market_view="Mixed tape: some trend days, some chop. Test a spread of styles.", strategies=[
+            strat("Trend rider", pick(stocks, 0), "sma_cross", {"fast": 10, "slow": 30}, 1, 2, 4, "Ride intraday trends"),
+            strat("Dip buyer", pick(stocks, 1), "rsi_reversion", {"period": 14, "lower": 30, "upper": 55}, 1.5, 2, 4, "Buy oversold dips"),
+            strat("Range breakout", pick(stocks, 2), "breakout", {"lookback": 24}, 1, 2.5, 3, "Trade breakouts of the morning range"),
+            strat("Crypto daily hold", pick(crypto, 0), "buy_and_hold", {}, 3, 0, 1, "Baseline: hold crypto each day"),
+        ])
+
+    @staticmethod
+    def _results(prompt: str) -> list[dict]:
+        body = prompt.split("RESULTS_JSON:\n", 1)[1]
+        return json.JSONDecoder().raw_decode(body)[0]
+
+    def _RiskReview(self, prompt: str) -> RiskReview:
+        verdicts = []
+        for r in self._results(prompt):
+            t, tr = r["test"], r["train"]
+            concerns = list(r["gate_failures"])
+            if t["pnl"] <= 0:
+                concerns.append(f"lost ${-t['pnl']:.2f} on the test days")
+            if tr["return_pct"] - t["return_pct"] > 8:
+                concerns.append("much better in training than in test: likely curve-fitted")
+            verdicts.append(StrategyVerdict(strategy_id=r["strategy_id"], approved=not concerns, concerns=concerns))
+        ok = sum(v.approved for v in verdicts)
+        return RiskReview(verdicts=verdicts, summary=f"{ok} of {len(verdicts)} strategies made money on unseen days within risk limits.",
+                          warnings_for_owner=["These are backtests on recent data; future results will differ.",
+                                              "Fees matter a lot on a $20 account, especially for crypto."])
+
+    def _DeskDecision(self, prompt: str) -> DeskDecision:
+        approved = set(json.loads(re.search(r"Approved strategy ids: (\[.*?\])", prompt).group(1)))
+        cash = float(re.search(r"Starting cash: \$(\d+(?:\.\d+)?)", prompt).group(1))
+        best = max((r for r in self._results(prompt) if r["strategy_id"] in approved),
+                   key=lambda r: r["test"]["pnl"], default=None)
+        if best is None:
+            return DeskDecision(action="stay_in_cash", strategy_id=0, rationale="Nothing approved.",
+                                message_to_owner="Staying in cash.")
+        t = best["test"]
+        return DeskDecision(
+            action="paper_trade", strategy_id=best["strategy_id"],
+            rationale=f"Best risk-approved test result; drawdown {t['max_drawdown_pct']:.1f}%.",
+            message_to_owner=(f"We'll paper trade '{best['name']}' on {best['symbol']}. On the test days it turned "
+                              f"${cash:g} into ${t['equity']:.2f} ({t['pnl']:+.2f}) over {t['trades']} trades, "
+                              f"win rate {t['win_rate_pct']:.0f}%. That is a backtest, not a promise: it can lose."))

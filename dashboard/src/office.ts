@@ -25,6 +25,7 @@ const HANDOFF: Record<string, Role> = {
   spec_written: "cto", architecture_written: "ceo", plan_created: "engineer",
   task_submitted: "cto", changes_requested: "engineer", code_approved: "qa",
   qa_pass: "ceo", qa_fail: "ceo", task_rejected: "engineer",
+  strategies_proposed: "qa", desk_decision: "engineer",
 };
 
 export interface Office { apply(ev: CompanyEvent): void; reset(): void; destroy(): void; }
