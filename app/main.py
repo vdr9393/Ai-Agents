@@ -18,6 +18,7 @@ from app.db import get_session, init_db
 from app.demo import OFFICE_GOAL_DESCRIPTION, OFFICE_GOAL_TITLE
 from app.models import ChatMessage, Conversation, Note, Todo, Agent, DeployRequest, DeployStatus, Event, Goal, GoalStatus, Task, TaskStatus
 from app.orchestrator import loop
+from app.fx.api import router as fx_router
 from app.trading import desk as trading_desk
 from app.trading.api import router as trading_router
 
@@ -32,6 +33,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="AI Company", version="0.1.0", lifespan=lifespan)
 app.include_router(trading_router)
+app.include_router(fx_router)
 settings.workspace_root.mkdir(parents=True, exist_ok=True)
 # Preview what the company built, e.g. /preview/goal-1/index.html
 app.mount("/preview", StaticFiles(directory=settings.workspace_root, html=True), name="preview")
