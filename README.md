@@ -134,6 +134,50 @@ are assumed, and fees decide most outcomes, especially for crypto. If you ever m
 account, check your broker's day-trading rules (pattern-day-trader limits, cash-account settlement)
 first.
 
+## USD/INR forecaster (practice, virtual money)
+
+Predicts the next USD/INR fixing (rupees per dollar), backtests itself against the naive forecast
+"tomorrow = today", and paper-trades its calls so its accuracy is measured, not claimed.
+
+```bash
+python -m app.cli fx backtest      # 5 years out of sample vs naive, plus paper trading
+python -m app.cli fx predict       # next-day forecast + 95% range + news, saved to the paper scoreboard
+python -m app.cli fx backtest 5    # weekly (5 fixings ahead) instead of daily
+```
+
+API: `GET /fx/backtest?horizon=1`, `GET /fx/forecast` (preview), `POST /fx/forecast` (forecast and log
+it), `GET /fx/paper` (scoreboard: each logged call scored against the real rate once it's published).
+The CLI needs no database.
+
+**Data (free, no keys):** `FX_DATA=auto` tries Frankfurter (ECB daily reference rates), then FRED
+`DEXINUS` (Fed noon rates, published weekly so ~1 week behind), then the GitHub mirror of the FRED
+data. One source is used end to end because each fixes the rate at a different time of day.
+`FX_DATA=synthetic` is an offline random walk for tests. **News:** recent rupee/RBI headlines and
+average tone from GDELT are shown with each forecast and saved in the log. GDELT only keeps ~3 months,
+so news is *not* a model input yet; once the log holds a few months of tone it can be tested honestly.
+
+**Model:** ridge regression on the rupee's own recent moves (1-20 day returns, 20-day volatility,
+distance from 20/60-day averages), retrained monthly on an expanding window. Adding other currencies
+(EUR, CNY, JPY, KRW, BRL) and gradient-boosted trees was tried and did no better.
+
+**Honest result (FRED data 2000 to 4 Dec 2026; out of sample Dec 2021 to Dec 2026, 1,250 days):**
+
+| Next-day forecast | Avg error | RMSE | vs naive |
+|---|---|---|---|
+| Naive (tomorrow = today) | Rs 0.153 | Rs 0.232 | — |
+| Drift (average past move) | Rs 0.153 | Rs 0.232 | -0.2% |
+| Ridge model | Rs 0.154 | Rs 0.233 | +0.3% (worse) |
+
+- Direction right **53.2%** of days. Always guessing "dollar up" got 52.2%, so most of that is the
+  rupee's long-run weakening, not skill. Diebold-Mariano p = 0.85: no evidence it beats naive.
+- Paper trading $1,000 (3 bps cost per position change, carry ignored): model **-11.8%** (+8.5% before
+  costs), always holding dollars **+23.5%**, repeating yesterday's move **-38.1%**.
+- Weekly horizon: also no edge (59.5% direction vs 59.1% for always "dollar up").
+
+Bottom line: day-to-day USD/INR is close to a random walk, and this model is **not** a reliable
+predictor. Use it to learn and to keep an honest scoreboard, not for real trades. Hourly forecasts
+would need intraday data (e.g. Yahoo `INR=X` 5-minute bars, as the trading desk uses).
+
 ## API
 
 | Method | Path | What |
